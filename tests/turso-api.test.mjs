@@ -143,6 +143,13 @@ test('createCloudApp bootstraps OWNER_EMAIL, signs in via email, manages team em
     assert.equal(staffLogin.status, 200);
     assert.equal(staffLogin.json.email, 'staff.team@example.com');
     assert.equal(staffLogin.json.permission, 'manager');
+    const mgrCookie = staffLogin.headers['Set-Cookie'].split(';')[0];
+    for (const p of ['/api/admin/overview', '/api/admin/bookings', '/api/admin/orders', '/api/admin/products', '/api/admin/services', '/api/admin/contacts', '/api/admin/models', '/api/part-inquiries/admin/overview', '/api/repair-center/admin/jobs']) {
+      const r = await callApp(handler, 'GET', p, undefined, { cookie: mgrCookie });
+      assert.equal(r.status, 200, `Manager should access ${p}`);
+    }
+    assert.equal((await callApp(handler, 'GET', '/api/admin/settings', undefined, { cookie: mgrCookie })).status, 403);
+    assert.equal((await callApp(handler, 'GET', '/api/admin/team', undefined, { cookie: mgrCookie })).status, 403);
 
     // Booking + Track round-trip
     const booking = await callApp(handler, 'POST', '/api/bookings', {

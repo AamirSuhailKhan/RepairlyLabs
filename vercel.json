@@ -1,4 +1,4 @@
-{
+ {
   "version": 2,
   "outputDirectory": "public",
   "rewrites": [
@@ -16,13 +16,22 @@
     { "source": "/account-recovery", "destination": "/account-recovery/index.html" },
     { "source": "/account-recovery/(.*)", "destination": "/account-recovery/index.html" },
     { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/", "destination": "/index.html" },
     { "source": "/account", "destination": "/index.html" },
+    { "source": "/account/", "destination": "/index.html" },
     { "source": "/track", "destination": "/index.html" },
+    { "source": "/track/", "destination": "/index.html" },
     { "source": "/repairs", "destination": "/index.html" },
+    { "source": "/repairs/", "destination": "/index.html" },
     { "source": "/parts", "destination": "/index.html" },
+    { "source": "/parts/", "destination": "/index.html" },
     { "source": "/about", "destination": "/index.html" },
+    { "source": "/about/", "destination": "/index.html" },
     { "source": "/contact", "destination": "/index.html" },
+    { "source": "/contact/", "destination": "/index.html" },
     { "source": "/privacy", "destination": "/index.html" },
-    { "source": "/terms", "destination": "/index.html" }
+    { "source": "/privacy/", "destination": "/index.html" },
+    { "source": "/terms", "destination": "/index.html" },
+    { "source": "/terms/", "destination": "/index.html" }
   ]
 }

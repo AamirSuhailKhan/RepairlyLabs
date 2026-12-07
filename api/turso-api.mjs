@@ -523,6 +523,53 @@ export function createCloudApp({ env = process.env, dbOverride = null } = {}) {
         for (const o of orders) o.items = await db.all('SELECT * FROM order_items WHERE order_id=?', o.id);
         return ok(res, orders);
       }
+      if (/^\/api\/admin\/orders\/\d+$/.test(pathname) && method === 'PATCH') {
+        const id = Number(pathname.split('/').at(-1)), b = await adminBody(), next = str(b.status, 30);
+        await db.tx(async () => {
+          const o = await db.get('SELECT * FROM orders WHERE id=?', id);
+          if (!o) err(404, 'Order not found.');
+          if (!states.includes(next) || (!orderTransitions[o.status]?.includes(next) && next !== o.status)) {
+            err(400, 'This order status transition is not permitted.');
+          }
+          await db.run('UPDATE orders SET status=?,admin_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', next, str(b.admin_note, 800), id);
+          await db.run('INSERT INTO audit(username,action,details) VALUES(?,?,?)', s.username, 'order_update', `${id} -> ${next}`);
+        });
+        return ok(res, { ok: true });
+      }
+      if (pathname === '/api/admin/products' && method === 'GET') {
+        const q = str(url.searchParams.get('q'), 100), brand = str(url.searchParams.get('brand'), 80), cat = str(url.searchParams.get('category'), 80), model = str(url.searchParams.get('model'), 100);
+        const lim = Math.min(100, Math.max(1, Math.trunc(Number(url.searchParams.get('limit')) || 24)));
+        const off = Math.min(100000000, Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0)));
+        let where = 'WHERE 1=1'; const bind = [];
+        if (q) { where += ' AND (name LIKE ? OR model LIKE ? OR brand LIKE ? OR sku LIKE ?)'; const like = '%' + q + '%'; bind.push(like, like, like, like); }
+        if (brand) { where += ' AND brand=? COLLATE NOCASE'; bind.push(brand); }
+        if (cat) { where += ' AND category=?'; bind.push(cat); }
+        if (model) { where += ' AND model LIKE ?'; bind.push('%' + model + '%'); }
+        const total = (await db.get('SELECT COUNT(*) n FROM products ' + where, ...bind)).n;
+        const rows = await db.all('SELECT * FROM products ' + where + ' ORDER BY featured DESC,id DESC LIMIT ? OFFSET ?', ...bind, lim, off);
+        return ok(res, { items: rows.map(r => ({ ...r, sample: !!r.sample, featured: !!r.featured, active: !!r.active })), total, limit: lim, offset: off });
+      }
+      if ((pathname === '/api/admin/products' && method === 'POST') || (/^\/api\/admin\/products\/\d+$/.test(pathname) && method === 'PUT')) {
+        const b = await adminBody(), name = required(b.name, 'Part name', 130), brand = required(b.brand, 'Brand', 80), model = required(b.model, 'Model', 120), cat = required(b.category, 'Category', 80), sku = required(b.sku, 'SKU', 60), price = integer(b.price, 0, 10000000, 'price'), stock = integer(b.stock, 0, 100000, 'stock');
+        if (!CATEGORIES.includes(cat)) err(400, 'Invalid category.');
+        const values = [sku, name, brand, model, cat, str(b.grade, 80) || 'Ask for details', price, stock, b.active ? 1 : 0, b.featured ? 1 : 0, b.sample ? 1 : 0, str(b.description, 900), str(b.image_kind, 30) || 'display'];
+        try {
+          if (method === 'POST') await db.run('INSERT INTO products(sku,name,brand,model,category,grade,price,stock,active,featured,sample,description,image_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', ...values);
+          else {
+            const id = Number(pathname.split('/').at(-1));
+            const r = await db.run('UPDATE products SET sku=?,name=?,brand=?,model=?,category=?,grade=?,price=?,stock=?,active=?,featured=?,sample=?,description=?,image_kind=? WHERE id=?', ...values, id);
+            if (!r.changes) err(404, 'Part not found.');
+          }
+        } catch (e) { if (String(e).includes('UNIQUE')) err(409, 'SKU already exists.'); throw e; }
+        await db.run('INSERT INTO audit(username,action,details) VALUES(?,?,?)', s.username, 'product_save', sku);
+        return ok(res, { ok: true });
+      }
+      if (/^\/api\/admin\/products\/\d+$/.test(pathname) && method === 'DELETE') {
+        const id = Number(pathname.split('/').at(-1));
+        await db.run('UPDATE products SET active=0 WHERE id=?', id);
+        await db.run('INSERT INTO audit(username,action,details) VALUES(?,?,?)', s.username, 'product_hide', String(id));
+        return ok(res, { ok: true });
+      }
       if (pathname === '/api/admin/contacts' && method === 'GET') return ok(res, await db.all('SELECT * FROM contacts ORDER BY id DESC LIMIT 500'));
       if (pathname === '/api/admin/services' && method === 'GET') return ok(res, await db.all('SELECT * FROM services ORDER BY sort_order,id'));
       if (pathname === '/api/admin/models' && method === 'GET') return ok(res, await db.all('SELECT * FROM devices ORDER BY brand,model'));
@@ -884,18 +931,69 @@ async function handleRepairCenterCloud(db, req, res, url, { auth }) {
   const path = url.pathname.slice('/api/repair-center'.length);
   if (path.startsWith('/admin/')) {
     const s = await auth(db, req);
+    const perm = s.role === 'owner' ? 'owner' : (s.permission || 'technician');
+    const tech = perm === 'technician' ? s.username : '';
     if (path === '/admin/inbox-summary' && req.method === 'GET') {
       return ok(res, {
-        unread: (await db.get('SELECT COUNT(*) n FROM bookings b JOIN rl_jobs j ON j.ref=b.ref LEFT JOIN rl_seen s ON s.ref=b.ref WHERE s.ref IS NULL')).n,
-        latest_id: (await db.get('SELECT COALESCE(MAX(id),0) n FROM bookings')).n
+        unread: (await db.get("SELECT COUNT(*) n FROM bookings b JOIN rl_jobs j ON j.ref=b.ref LEFT JOIN rl_seen s ON s.ref=b.ref WHERE s.ref IS NULL AND (?='' OR j.tech=?)", tech, tech)).n,
+        latest_id: (await db.get("SELECT COALESCE(MAX(b.id),0) n FROM bookings b JOIN rl_jobs j ON j.ref=b.ref WHERE (?='' OR j.tech=?)", tech, tech)).n
       });
     }
     if ((path === '/admin/jobs' || path === '/admin/inbox') && req.method === 'GET') {
-      const records = await db.all('SELECT b.ref,b.name,b.phone,b.brand,b.model,b.issue,b.method,b.date,b.locality,b.address,b.notes,b.created_at,j.stage,j.total,s.seen_at FROM bookings b JOIN rl_jobs j ON j.ref=b.ref LEFT JOIN rl_seen s ON s.ref=b.ref ORDER BY b.id DESC LIMIT 100');
-      return ok(res, path === '/admin/jobs' ? records : { items: records, total: records.length, offset: 0, limit: 50 });
+      const search = str(url.searchParams.get('q'), 200).toLowerCase();
+      const unread = url.searchParams.get('unread') === '1';
+      const offset = Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0));
+      const size = path === '/admin/jobs' ? 500 : 50;
+      const from = " FROM bookings b JOIN rl_jobs j ON j.ref=b.ref LEFT JOIN rl_seen s ON s.ref=b.ref WHERE (?='' OR j.tech=?) AND (?=0 OR s.ref IS NULL) AND (?='' OR lower(coalesce(b.ref,'')||' '||coalesce(b.name,'')||' '||coalesce(b.phone,'')||' '||coalesce(b.brand,'')||' '||coalesce(b.model,'')||' '||coalesce(b.issue,'')||' '||coalesce(b.locality,'')||' '||coalesce(b.address,'')||' '||coalesce(b.notes,'')) LIKE ?)";
+      const like = '%' + search + '%';
+      const records = await db.all('SELECT b.ref,b.name,b.phone,b.brand,b.model,b.issue,b.method,b.date,b.locality,b.address,b.notes,b.created_at,j.stage,j.total,s.seen_at' + from + ' ORDER BY b.id DESC LIMIT ? OFFSET ?', tech, tech, unread ? 1 : 0, search, like, size, offset);
+      const totalRow = await db.get('SELECT COUNT(*) n' + from, tech, tech, unread ? 1 : 0, search, like);
+      return ok(res, path === '/admin/jobs' ? records : { items: records, total: totalRow?.n || 0, offset, limit: size });
+    }
+    if (path === '/admin/payments' && req.method === 'GET') {
+      if (!['owner', 'accountant'].includes(perm)) err(403, 'Owner or accountant permission required.');
+      const items = await db.all("SELECT p.id,p.ref,p.receipt,p.amount,p.state,p.method,p.utr,p.created_at,p.verified_by,b.name,b.model FROM rl_payments p JOIN (SELECT ref,name,model FROM bookings UNION ALL SELECT ref,name,'Spare parts' AS model FROM orders) b ON b.ref=p.ref ORDER BY p.id DESC LIMIT 100");
+      return ok(res, { items, total: items.length, verified: 0, awaiting: 0 });
     }
     if (path === '/admin/qr-settings' && req.method === 'GET') {
+      if (perm !== 'owner') err(403, 'Owner permission required.');
       return ok(res, await db.get('SELECT * FROM rl_qr_settings WHERE id=1'));
+    }
+    const jobMatch = path.match(/^\/admin\/job\/([A-Z0-9-]+)(?:\/([a-z-]+))?$/);
+    if (jobMatch) {
+      const [, ref, action] = jobMatch;
+      const j = await db.get('SELECT * FROM rl_jobs WHERE ref=?', ref);
+      if (!j) err(404, 'Repair not found.');
+      if (perm === 'technician' && j.tech !== s.username) err(403, 'Repair is not assigned to you.');
+      if (action === 'seen' && req.method === 'POST') {
+        await db.run('INSERT OR IGNORE INTO rl_seen(ref) VALUES(?)', ref);
+        return ok(res, { ok: true });
+      }
+      if (!action && req.method === 'GET') {
+        const b = await db.get('SELECT * FROM bookings WHERE ref=?', ref);
+        const qr = await db.get('SELECT * FROM rl_qr_settings WHERE id=1');
+        const payments = await db.all('SELECT * FROM rl_payments WHERE ref=? ORDER BY id DESC', ref);
+        if (!['owner', 'accountant'].includes(perm)) for (const p of payments) { delete p.proof; delete p.utr; delete p.review_note; }
+        delete j.token_hash;
+        return ok(res, {
+          ...j,
+          qr: qr?.enabled ? { merchant: qr.merchant, upi: qr.upi, image: qr.image, version: qr.version } : null,
+          open_payment: null,
+          payment_history: payments,
+          adjustments: [],
+          quality: null,
+          items: JSON.parse(j.items || '[]'),
+          work: JSON.parse(j.work || '[]'),
+          paid: 0,
+          balance: j.total || 0,
+          device: { name: b?.name || '', brand: b?.brand || '', model: b?.model || '', issue: b?.issue || '' },
+          events: await db.all('SELECT stage,detail,created_at FROM rl_events WHERE ref=? ORDER BY id', ref),
+          payment_enabled: false,
+          booking: b,
+          payments,
+          quotes: await db.all('SELECT * FROM rl_quotes WHERE ref=? ORDER BY version DESC', ref)
+        });
+      }
     }
   }
   err(404, 'Repair center endpoint unavailable.');
