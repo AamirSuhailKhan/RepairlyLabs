@@ -31,4 +31,7 @@ test('metadata and repair payment copy are consistent with quotation workflow', 
   assert.match(head, /RepairlyLabs makes it easier to request a mobile repair/);
   assert.match(app, /Submitting a repair enquiry is free/);
   assert.doesNotMatch(app, /We do not collect payment through this website/);
+  assert.doesNotMatch(app, /\[OWNER TO CONFIRM/);
+  assert.doesNotMatch(app, /POLICY DRAFTS/);
+  assert.doesNotMatch(app, /Owner review notice:/);
 });

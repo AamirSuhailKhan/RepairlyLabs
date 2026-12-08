@@ -169,8 +169,17 @@ test('createCloudApp bootstraps OWNER_EMAIL, signs in via email, manages team em
     assert.equal(track.status, 200);
     assert.equal(track.json.record.model, 'iPhone 15');
 
+    // Public config exposes launch readiness & Vercel SEO sitemap/robots work
+    const readinessCfg = await callApp(handler, 'GET', '/api/config');
+    assert.equal(readinessCfg.status, 200);
+    assert.equal(typeof readinessCfg.json.readiness?.ready, 'boolean');
+    assert.ok(Array.isArray(readinessCfg.json.readiness?.missing));
+    const sm = await callApp(handler, 'GET', '/sitemap.xml');
+    assert.equal(sm.status, 200);
+    assert.match(sm.body, /https:\/\/repairly-labs\.vercel\.app\/part-request\//);
+
     syncDb.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {}
   }
 });

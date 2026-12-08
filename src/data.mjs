@@ -5,13 +5,13 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 import { createTursoClient, wrapDb } from './turso.mjs';
 
 const DEFAULT_SETTINGS = {
-  business_name: 'RepairlyLabs', tagline: 'Care for every connection.', city: 'Varanasi',
-  phone: '', whatsapp: '', email: '', address: '', hours: '',
-  instagram: '', map_url: '', pickup_enabled: '1', delivery_enabled: '0',
-  announcement: 'Repair appointments and spare-part requests are open.',
-  terms: 'Parts are confirmed for compatibility, stock, and final pricing before fulfillment. Repair quotations follow inspection. Repair payments are requested only after quotation approval; QR transfers require independent verification.',
-  warranty: 'Warranty coverage, if any, depends on the specific repair or component and is confirmed in writing before service.',
-  privacy_contact: 'Use the contact form to ask about personal information, correction, or deletion of your request records.'
+  business_name: process.env.RL_BUSINESS_NAME || 'RepairlyLabs', tagline: process.env.RL_TAGLINE || 'Care for every connection.', city: process.env.RL_CITY || 'Varanasi',
+  phone: process.env.RL_PUBLIC_PHONE || '', whatsapp: process.env.RL_PUBLIC_WHATSAPP || '', email: process.env.RL_PUBLIC_EMAIL || '', address: process.env.RL_PUBLIC_ADDRESS || '', hours: process.env.RL_PUBLIC_HOURS || '',
+  instagram: process.env.RL_PUBLIC_INSTAGRAM || '', map_url: process.env.RL_PUBLIC_MAP_URL || '', pickup_enabled: process.env.RL_PICKUP_ENABLED || '1', delivery_enabled: process.env.RL_DELIVERY_ENABLED || '0',
+  announcement: process.env.RL_ANNOUNCEMENT || 'Repair appointments and spare-part requests are open.',
+  terms: process.env.RL_TERMS || 'Parts are confirmed for compatibility, stock, and final pricing before fulfillment. Repair quotations follow inspection. Repair payments are requested only after quotation approval; QR transfers require independent verification.',
+  warranty: process.env.RL_WARRANTY || 'Warranty coverage, if any, depends on the specific repair or component and is confirmed in writing before service.',
+  privacy_contact: process.env.RL_PRIVACY_CONTACT || 'Use the contact form to ask about personal information, correction, or deletion of your request records.'
 };
 const CATALOG = {
   Apple: ['iPhone 17 Pro Max','iPhone 17 Pro','iPhone 17','iPhone 16 Pro Max','iPhone 16 Pro','iPhone 16 Plus','iPhone 16','iPhone 16e','iPhone 15 Pro Max','iPhone 15 Pro','iPhone 15 Plus','iPhone 15','iPhone 14 Pro Max','iPhone 14 Pro','iPhone 14 Plus','iPhone 14','iPhone 13 Pro Max','iPhone 13 Pro','iPhone 13','iPhone 13 mini','iPhone 12 Pro Max','iPhone 12 Pro','iPhone 12','iPhone 11','iPhone SE (2022)'],
@@ -215,4 +215,15 @@ export function verifyPassword(password,stored){try {const [salt,hex]=stored.spl
 export function hashToken(token){return createHash('sha256').update(token).digest('hex');}
 export function randomToken(bytes=32){return randomBytes(bytes).toString('base64url');}
 export function publicRef(kind){return `${kind}-${new Date().toISOString().slice(2,10).replace(/-/g,'')}-${randomBytes(4).toString('hex').toUpperCase()}`;}
+export function launchReadiness(settings = {}) {
+  const missing = [];
+  if (!settings.phone && !settings.whatsapp) missing.push('public phone or WhatsApp');
+  if (!settings.email) missing.push('public email');
+  if (!settings.address) missing.push('workshop/service address');
+  if (!settings.hours) missing.push('business hours');
+  if (!settings.privacy_contact || String(settings.privacy_contact).includes('Use the contact form')) missing.push('specific privacy contact');
+  if (!settings.terms || String(settings.terms).length < 80) missing.push('complete service terms');
+  if (!settings.warranty || String(settings.warranty).length < 40) missing.push('warranty policy');
+  return { ready: missing.length === 0, missing };
+}
 export { CATALOG, DEFAULT_SETTINGS, SERVICE_SEED };

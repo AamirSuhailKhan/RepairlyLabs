@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   getSettingsAsync,
   hashToken,
+  launchReadiness,
   openAppDatabase,
   passwordHash,
   randomToken,
@@ -280,7 +281,7 @@ export function createCloudApp({ env = process.env, dbOverride = null } = {}) {
     const settings = await getSettingsAsync(db);
     const brands = await db.all('SELECT brand,COUNT(*) AS models FROM devices GROUP BY brand COLLATE NOCASE ORDER BY brand COLLATE NOCASE');
     const services = await db.all('SELECT * FROM services WHERE active=1 ORDER BY sort_order,id');
-    return { settings, brands, services, categories: CATEGORIES };
+    return { settings, brands, services, categories: CATEGORIES, readiness: launchReadiness(settings) };
   }
 
   async function handleApi(db, req, res, url) {
@@ -724,7 +725,7 @@ export function createCloudApp({ env = process.env, dbOverride = null } = {}) {
       }
       const canonical = seoOrigin(env);
       if (url.pathname === '/robots.txt') {
-        const robots = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /repair-center\nDisallow: /parts-payment\nDisallow: /part-request?admin\nDisallow: /account-recovery\nDisallow: /operations\nDisallow: /track\n' + (canonical ? 'Sitemap: ' + canonical + '/sitemap.xml\n' : '');
+        const robots = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/\nDisallow: /api/\nDisallow: /repair-center\nDisallow: /repair-center/\nDisallow: /parts-payment\nDisallow: /parts-payment/\nDisallow: /operations\nDisallow: /operations/\nDisallow: /account\nDisallow: /account/\nDisallow: /account-recovery\nDisallow: /account-recovery/\nDisallow: /track\nDisallow: /part-request?admin\n' + (canonical ? 'Sitemap: ' + canonical + '/sitemap.xml\n' : '');
         res.writeHead(200, { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
         return res.end(req.method === 'HEAD' ? undefined : robots);
       }
